@@ -1,0 +1,19 @@
+{
+  "name": "pk-parqueadero",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PK - App del parqueadero de la Urbanización Frontera del Sur",
+  "scripts": {
+    "android:preparar": "npx cap add android && node scripts/ajustar-android.js && npx capacitor-assets generate --android --iconBackgroundColor \"#141414\" --iconBackgroundColorDark \"#141414\" --splashBackgroundColor \"#141414\" --splashBackgroundColorDark \"#141414\" && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/local-notifications": "^9.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.2.0"
+  }
+}

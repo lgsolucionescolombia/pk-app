@@ -1,0 +1,13 @@
+{
+  "appId": "co.lgsoluciones.pk",
+  "appName": "PK",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#141414"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "iconColor": "#D4AF5A"
+    }
+  }
+}
