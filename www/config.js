@@ -6,6 +6,8 @@ window.PK_CONFIG = {
   // Valores por defecto mientras llega la configuración del servidor
   DIAS_MAXIMOS: 5,
   MINUTOS_REPETICION_ALARMA: 10,
+  // Hora (0-23) de los avisos diarios y de la alarma del último día
+  HORA_AVISO: 7,
   // Durante cuántas horas se repite la alarma del día 5 si nadie la apaga
   HORAS_REPETICION_ALARMA: 8
 };

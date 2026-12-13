@@ -37,6 +37,7 @@
   }
   function fecha(iso) { return new Date(iso).toLocaleDateString('es-CO', { day: '2-digit', month: '2-digit', year: 'numeric' }); }
   function hora(iso) { return new Date(iso).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' }); }
+  function diaCorto(ms) { return new Date(ms).toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric' }).replace('.', ''); }
   function fechaCorta(iso) { return new Date(iso).toLocaleDateString('es-CO', { day: '2-digit', month: '2-digit' }) + ' · ' + hora(iso); }
   function valor(id) { const el = document.getElementById(id); return el ? el.value.trim() : ''; }
   function mostrarMensaje(texto, tipo) {
@@ -47,6 +48,12 @@
     el.classList.remove('oculto');
     el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
+  // Días calendario: el día del ingreso cuenta como día 1, sin importar la hora
+  function inicioDia(f) { const d = new Date(f); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); }
+  function diaDeParqueo(ingreso, hasta) {
+    return Math.round((inicioDia(hasta || Date.now()) - inicioDia(ingreso)) / 86400000) + 1;
+  }
+  function horaAviso() { const r = estado.info && estado.info.reglas; return (r && r.horaAviso !== undefined) ? r.horaAviso : C.HORA_AVISO; }
   function diasMax() { return (estado.info && estado.info.reglas && estado.info.reglas.diasMaximos) || C.DIAS_MAXIMOS; }
   function textoMulta() {
     const r = estado.info && estado.info.reglas;
@@ -140,9 +147,12 @@
   // Parqueo que está en el último día (o vencido) y aún no apagó la alarma
   function parqueoEnAlarma() {
     if (!estado.info) return null;
-    const limiteAlarma = (diasMax() - 1) * 24 * HORA;
-    return estado.info.activos.find(p =>
-      !p.alarmaConfirmada && (Date.now() - new Date(p.ingreso).getTime()) >= limiteAlarma) || null;
+    const ahora = new Date();
+    return estado.info.activos.find(p => {
+      if (p.alarmaConfirmada) return false;
+      if (ahora.getTime() >= new Date(p.vence).getTime()) return true;
+      return diaDeParqueo(p.ingreso, ahora) >= diasMax() && ahora.getHours() >= horaAviso();
+    }) || null;
   }
 
   /* ---------------- Navegación ---------------- */
@@ -418,34 +428,34 @@
   }
   function eventosNavegacion() {
     on('nav-inicio', 'click', () => ir('inicio'));
-    on('nav-historial', 'click', () => { ir('datos'); setTimeout(() => { const h = document.getElementById('historial'); if (h) h.scrollIntoView(); }, 30); });
+    on('nav-historial', 'click', () => { estado.filtroHistorial = 'todos'; ir('historial'); });
     on('nav-datos', 'click', () => ir('datos'));
   }
 
   function htmlTarjetaParqueo(p) {
     const dias = diasMax();
     const ms = Date.now() - new Date(p.ingreso).getTime();
-    const total = dias * 24 * HORA;
-    const pct = Math.min(100, Math.max(1, (ms / total) * 100));
-    const diaActual = Math.min(dias, Math.floor(ms / (24 * HORA)) + 1);
-    const vencido = ms >= total || p.estado === 'Vencido';
+    const diaActual = diaDeParqueo(p.ingreso);
+    const vencido = Date.now() >= new Date(p.vence).getTime() || p.estado === 'Vencido';
+    const ultimo = !vencido && diaActual >= dias;
+    const bloques = Array.from({ length: dias }, (_, i) => {
+      const n = i + 1;
+      const clase = vencido ? 'rojo' : (n < diaActual ? 'lleno' : (n === diaActual ? 'hoy' : ''));
+      return '<div class="dia-bloque ' + clase + '"><b>' + n + '</b><small>' + diaCorto(inicioDia(p.ingreso) + i * 86400000) + '</small></div>';
+    }).join('');
     return `
       <div class="tarjeta">
         <div class="estado">
-          <span class="pildora ${vencido ? 'rojo' : ''}">${vencido ? 'PLAZO VENCIDO' : 'EN EL PARQUEADERO'}</span>
-          <span class="sub" style="font-size:12px">${vencido ? 'Más de ' + dias + ' días' : 'Día ' + diaActual + ' de ' + dias}</span>
+          <span class="pildora ${vencido || ultimo ? 'rojo' : ''}">${vencido ? 'PLAZO VENCIDO' : (ultimo ? 'HOY ES EL ÚLTIMO DÍA' : 'EN EL PARQUEADERO')}</span>
         </div>
         <div style="display:flex;flex-direction:column;gap:2px">
-          <span class="sub">Tiempo parqueado</span>
-          <span class="contador" id="contador">${duracion(ms)}</span>
+          <span class="contador">${vencido ? 'Vencido' : 'Día ' + diaActual + ' <span class="de">de ' + dias + '</span>'}</span>
+          <span class="sub">Tiempo parqueado: <b id="contador" style="color:var(--tinta)">${duracion(ms)}</b></span>
         </div>
-        <div style="display:flex;flex-direction:column;gap:6px">
-          <div class="barra ${vencido ? 'rojo' : ''}"><div style="width:${pct}%"></div></div>
-          <div class="dias">${Array.from({ length: dias }, (_, i) => '<span>Día ' + (i + 1) + '</span>').join('')}</div>
-        </div>
+        <div class="dias-bloques">${bloques}</div>
         <div class="fechas">
-          <div class="fecha"><small class="sub">Ingreso</small><b>${fecha(p.ingreso)}</b><span>${hora(p.ingreso)}</span></div>
-          <div class="fecha vence"><small>Vence</small><b>${fecha(p.vence)}</b><span>${hora(p.vence)}</span></div>
+          <div class="fecha"><small class="sub">Ingreso (día 1)</small><b>${fecha(p.ingreso)}</b><span>${hora(p.ingreso)}</span></div>
+          <div class="fecha vence"><small>Vence (fin del día ${dias})</small><b>${fecha(p.vence)}</b><span>${hora(p.vence)}</span></div>
         </div>
         ${vencido ? `<div class="mensaje error">Se superó el plazo. Se genera una multa de ${esc(textoMulta())}.</div>` : ''}
         <button class="btn btn-borde" id="btnSalir">${ICONOS.salir} YA SALÍ</button>
@@ -485,7 +495,7 @@
               <button class="ingrese" id="btnIngresar">${ICONOS.entrar}<span>INGRESÉ</span></button>
               <span class="sub">Toca el botón apenas parquees. Se guarda la fecha, la hora y la placa.</span>
             </div>`) : ''}
-          <div class="caja aviso">${ICONOS.alerta}<span>Máximo <b>${diasMax()} días corridos</b>. Si se supera, la multa es de <b>${esc(textoMulta())}</b>.</span></div>
+          <div class="caja aviso">${ICONOS.alerta}<span>Máximo <b>${diasMax()} días</b>. El día de ingreso cuenta como día 1 y el plazo vence a las 11:59 p. m. del día ${diasMax()}. Si se supera, la multa es de <b>${esc(textoMulta())}</b>.</span></div>
         </div>
         ${htmlNavegacion('inicio')}`;
     },
@@ -507,7 +517,7 @@
         try {
           const r = await api('ingresar', { token: estado.token, idVehiculo: v.id });
           await cargarInfo();
-          ir('inicio');
+          ir(parqueoEnAlarma() ? 'alarma' : 'inicio');
           N.avisoInmediato('Ingreso registrado: ' + v.placa, 'Vence el ' + fechaCorta(r.parqueo.vence) + '. Te avisaremos cada día.');
         } catch (err) { mostrarMensaje(err.message); }
       });
@@ -547,8 +557,9 @@
           </div>
           <div class="datos">
             <div><span>Placa</span><b class="titulo" style="font-size:22px">${esc(p.placa)}</b></div>
+            <div><span>Día</span><b style="font-size:17px">${Math.min(diaDeParqueo(p.ingreso), diasMax())} de ${diasMax()}</b></div>
             <div><span>Tiempo parqueado</span><b style="font-size:17px">${duracion(ms)}</b></div>
-            <div><span>Vence</span><b style="font-size:17px">${fechaCorta(p.vence)}</b></div>
+            <div><span>Vence</span><b style="font-size:17px">${vencido ? fechaCorta(p.vence) : 'Hoy, ' + hora(p.vence)}</b></div>
           </div>
           <span style="font-size:15px;line-height:1.5;text-align:center">${vencido ? 'Se genera' : 'Si el vehículo sigue en el parqueadero después de esa hora, se cobra'} una multa de <b>${esc(textoMulta())}</b>.</span>
           <div class="espaciador"></div>
@@ -571,6 +582,54 @@
           ir('inicio');
         } catch (err) { alert(err.message); }
       });
+    }
+  };
+
+  /* ---------------- Historial ---------------- */
+
+  PANTALLAS.historial = {
+    html: () => {
+      const info = estado.info;
+      if (!info) return PANTALLAS.inicio.html();
+      const filtro = estado.filtroHistorial || 'todos';
+      const placas = Array.from(new Set(info.historial.map(h => h.placa)));
+      const lista = info.historial.filter(h => filtro === 'todos' || h.placa === filtro);
+      const vencidos = lista.filter(h => h.estado === 'Vencido').length;
+      const chip = (valor, texto) => `<button class="chip ${filtro === valor ? 'activo' : ''}" data-filtro="${esc(valor)}">${esc(texto)}</button>`;
+      return `
+        <main class="pantalla" style="padding-bottom:16px">
+          <div style="display:flex;align-items:center;gap:12px">
+            <button class="icono-btn" id="volver" aria-label="Volver al inicio" style="background:#fff;border-color:var(--borde)">${ICONOS.atras}</button>
+            <h1>Historial</h1>
+          </div>
+          ${placas.length > 1 ? `<div class="chips">${chip('todos', 'Todos')}${placas.map(pl => chip(pl, pl)).join('')}</div>` : ''}
+          <div class="resumen">
+            <div><b>${lista.length}</b><small>${lista.length === 1 ? 'parqueo' : 'parqueos'}</small></div>
+            <div><b>${lista.filter(h => !h.salida && h.estado !== 'Finalizado').length}</b><small>adentro ahora</small></div>
+            <div class="${vencidos ? 'alerta' : ''}"><b>${vencidos}</b><small>${vencidos === 1 ? 'vencido' : 'vencidos'}</small></div>
+          </div>
+          <div class="historial">
+            ${lista.length ? lista.map(h => {
+              const hasta = h.salida ? new Date(h.salida) : new Date();
+              const diasUsados = diaDeParqueo(h.ingreso, hasta);
+              return `
+              <div class="registro">
+                <div class="arriba"><b class="titulo" style="font-size:16px">${esc(h.placa)} <small class="sub" style="font-weight:500">${esc((h.tipo || '').toLowerCase())}</small></b><span class="estado-pill estado-${esc(h.estado)}">${esc(h.estado === 'Activo' ? 'Adentro' : h.estado)}</span></div>
+                <div class="abajo"><span>Entró: ${fechaCorta(h.ingreso)}</span><span>${h.salida ? 'Salió: ' + fechaCorta(h.salida) : 'Sigue adentro'}</span></div>
+                <div class="abajo"><span><b style="color:var(--tinta)">${diasUsados} ${diasUsados === 1 ? 'día' : 'días'}</b> de ${diasMax()}</span><span>${duracion(hasta - new Date(h.ingreso))}</span></div>
+              </div>`;
+            }).join('') : '<span class="vacio">Todavía no tienes parqueos registrados.</span>'}
+          </div>
+        </main>
+        ${htmlNavegacion('historial')}`;
+    },
+    eventos: () => {
+      eventosNavegacion();
+      on('volver', 'click', () => ir('inicio'));
+      document.querySelectorAll('[data-filtro]').forEach(b => b.addEventListener('click', () => {
+        estado.filtroHistorial = b.dataset.filtro;
+        ir('historial');
+      }));
     }
   };
 
@@ -611,14 +670,6 @@
               <b class="titulo" style="font-size:18px">${esc(v.placa)}</b>
               <small style="${v.enParqueadero ? 'color:var(--dorado-texto);font-weight:600' : 'color:var(--gris)'}">${v.enParqueadero ? 'En el parqueadero' : 'Fuera'}</small>
             </div>`).join('') || '<span class="vacio">Sin vehículos</span>'}</div>
-          <div id="historial" class="historial">
-            <h2>Historial de parqueos</h2>
-            ${info.historial.length ? info.historial.map(h => `
-              <div class="registro">
-                <div class="arriba"><b class="titulo" style="font-size:16px">${esc(h.placa)}</b><span class="estado-pill estado-${esc(h.estado)}">${esc(h.estado)}</span></div>
-                <div class="abajo"><span>${fechaCorta(h.ingreso)}${h.salida ? ' → ' + fechaCorta(h.salida) : ''}</span><b style="color:var(--tinta);white-space:nowrap">${duracion((h.salida ? new Date(h.salida) : new Date()) - new Date(h.ingreso))}</b></div>
-              </div>`).join('') : '<span class="vacio">Todavía no tienes parqueos registrados.</span>'}
-          </div>
           <button class="btn btn-borde" id="cerrar" style="height:48px;font-size:15px;color:var(--rojo);border:1px solid var(--borde)">Cerrar sesión</button>
         </main>
         ${htmlNavegacion('datos')}`;
@@ -716,8 +767,8 @@
 
   // Al volver a la app, recarga la información
   document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState === 'visible' && estado.token && ['inicio', 'datos', 'alarma'].includes(estado.pantalla)) {
-      try { await cargarInfo(true); ir(parqueoEnAlarma() ? 'alarma' : (estado.pantalla === 'datos' ? 'datos' : 'inicio')); } catch (e) { /* sin conexión */ }
+    if (document.visibilityState === 'visible' && estado.token && ['inicio', 'datos', 'historial', 'alarma'].includes(estado.pantalla)) {
+      try { await cargarInfo(true); ir(parqueoEnAlarma() ? 'alarma' : (['datos', 'historial'].includes(estado.pantalla) ? estado.pantalla : 'inicio')); } catch (e) { /* sin conexión */ }
     }
   });
 
@@ -727,7 +778,7 @@
     Cap.Plugins.App.addListener('backButton', () => {
       if (document.querySelector('.velo')) { document.querySelector('.velo').remove(); return; }
       if (['registro', 'verificacion', 'recuperar'].includes(estado.pantalla)) return ir('login');
-      if (estado.pantalla === 'datos') return ir('inicio');
+      if (estado.pantalla === 'datos' || estado.pantalla === 'historial') return ir('inicio');
       Cap.Plugins.App.exitApp();
     });
   }

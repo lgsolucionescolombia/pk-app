@@ -59,10 +59,15 @@
     const multa = (reglas && reglas.textoMulta) || 'un (1) canon de administración';
     const lista = [];
 
+    const horaAviso = (reglas && reglas.horaAviso !== undefined) ? reglas.horaAviso : window.PK_CONFIG.HORA_AVISO;
+
     activos.forEach(p => {
       const base = idBase(p.id);
-      const ingreso = new Date(p.ingreso).getTime();
       const vence = new Date(p.vence).getTime();
+      // Día calendario: el día del ingreso es el día 1
+      const ing = new Date(p.ingreso);
+      const inicio = new Date(ing.getFullYear(), ing.getMonth(), ing.getDate());
+      const aLasDelDia = (dia, h, min) => new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate() + dia - 1, h, min || 0).getTime();
       const extra = { idParqueo: p.id };
       const agregar = (k, cuando, titulo, cuerpo, alarma) => {
         if (cuando <= ahora) return;
@@ -75,27 +80,28 @@
         });
       };
 
-      for (let d = 1; d <= dias - 2; d++) {
-        const restantes = dias - d;
-        agregar(d, ingreso + d * 24 * HORA,
-          'PK · ' + p.placa + ' lleva ' + d + (d === 1 ? ' día' : ' días'),
-          restantes === 2
-            ? 'Te quedan 2 días. Vence el ' + fechaCorta(vence) + '.'
-            : 'Te quedan ' + restantes + ' días en el parqueadero.', false);
+      for (let d = 2; d <= dias - 1; d++) {
+        agregar(d, aLasDelDia(d, horaAviso),
+          d === dias - 1 ? 'PK · Mañana es el último día de ' + p.placa : 'PK · Día ' + d + ' de ' + dias + ': ' + p.placa,
+          d === dias - 1
+            ? 'Vence mañana (' + horaCorta(vence) + '). Planea sacar el vehículo.'
+            : 'Hoy es el día ' + d + ' de ' + dias + '. Después de hoy te quedan ' + (dias - d) + ' días.', false);
       }
 
-      if (!p.alarmaConfirmada) {
-        const inicioAlarma = ingreso + (dias - 1) * 24 * HORA;
+      if (!p.alarmaConfirmada && dias >= 2) {
+        const inicioAlarma = aLasDelDia(dias, horaAviso);
         const repeticiones = Math.floor(horasRepetir * 60 / cadaMin);
         for (let i = 0; i <= Math.min(repeticiones, 80); i++) {
-          agregar(10 + i, inicioAlarma + i * cadaMin * 60000,
-            '⚠ Hoy vence el plazo de ' + p.placa,
-            'Día ' + dias + ' de ' + dias + '. Vence el ' + fechaCorta(vence) + '. Multa: ' + multa + '. Toca para apagar.', true);
+          const cuando = inicioAlarma + i * cadaMin * 60000;
+          if (cuando >= vence) break;
+          agregar(10 + i, cuando,
+            '⚠ Hoy es el último día de ' + p.placa,
+            'Día ' + dias + ' de ' + dias + '. Vence hoy (' + horaCorta(vence) + '). Multa: ' + multa + '. Toca para apagar.', true);
         }
       }
 
       agregar(99, vence, 'PK · Plazo vencido: ' + p.placa,
-        'Superaste los ' + dias + ' días. Se genera una multa de ' + multa + '.', true);
+        'Se superaron los ' + dias + ' días. Se genera una multa de ' + multa + '.', false);
     });
 
     if (lista.length) {
@@ -117,6 +123,10 @@
     } catch (e) {
       console.warn(e);
     }
+  }
+
+  function horaCorta(ms) {
+    return new Date(ms).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' });
   }
 
   function fechaCorta(ms) {
